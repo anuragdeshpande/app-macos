@@ -418,6 +418,29 @@ struct AuthInjector {
         return CGPoint(x: f.midX, y: f.midY)
     }
 
+    /// Types a secret into the active terminal process via UTF-16 CGEvent keystrokes without touching the pasteboard.
+    func typeIntoTerminal(_ secret: String, pid: pid_t, submitReturn: Bool) -> Bool {
+        let utf16 = Array(secret.utf16)
+        guard !utf16.isEmpty else { return false }
+        for offset in stride(from: 0, to: utf16.count, by: 16) {
+            var slice = Array(utf16[offset..<min(offset + 16, utf16.count)])
+            guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else { return false }
+            down.keyboardSetUnicodeString(stringLength: slice.count, unicodeString: &slice)
+            up.keyboardSetUnicodeString(stringLength: slice.count, unicodeString: &slice)
+            down.postToPid(pid)
+            up.postToPid(pid)
+        }
+        if submitReturn {
+            if let enterDown = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: true),
+               let enterUp = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: false) {
+                enterDown.postToPid(pid)
+                enterUp.postToPid(pid)
+            }
+        }
+        return true
+    }
+
     /// 合成鼠标点击（不是 KEY 事件）：Secure Event Input 只拦截键盘合成事件，鼠标事件不受影响。
     private func clickMouse(at p: CGPoint) {
         let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)

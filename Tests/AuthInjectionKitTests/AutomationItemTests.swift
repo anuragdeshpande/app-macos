@@ -187,4 +187,28 @@ final class AutomationItemTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AutomationItem.self, from: data)
         XCTAssertEqual(decoded.submitStrategy, .noAction)
     }
+
+    func testTerminalCommandAndArgumentMatching() throws {
+        let sshProd = AutomationItem(
+            id: UUID(),
+            name: "SSH Prod DB",
+            enabled: true,
+            builtinKey: nil,
+            targetKind: .terminal,
+            bundleIDs: ["com.mitchellh.ghostty", "dev.warp.Warp-Stable"],
+            signing: .applePlatform,
+            extensionOrigin: nil,
+            urlFragment: nil,
+            fieldAXIdentifier: nil,
+            submitStrategy: .generic,
+            commandPattern: "ssh",
+            argPattern: "prod.db"
+        )
+        XCTAssertTrue(sshProd.matches(bundleID: "com.mitchellh.ghostty"))
+        XCTAssertTrue(sshProd.matches(bundleID: "dev.warp.Warp-Stable"))
+        XCTAssertTrue(sshProd.matchesTerminalCommand(executable: "/usr/bin/ssh", arguments: "ubuntu@prod.db"))
+        XCTAssertTrue(sshProd.matchesTerminalCommand(executable: "ssh", arguments: "", prompt: "ubuntu@prod.db's password:"))
+        XCTAssertFalse(sshProd.matchesTerminalCommand(executable: "psql", arguments: "ubuntu@prod.db"))
+        XCTAssertFalse(sshProd.matchesTerminalCommand(executable: "ssh", arguments: "staging.db"))
+    }
 }

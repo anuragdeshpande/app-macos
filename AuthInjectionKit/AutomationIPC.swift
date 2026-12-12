@@ -33,6 +33,8 @@ public struct AutomationListEntry: Codable, Equatable {
     public var extensionOrigin: String?
     public var urlFragment: String?
     public var fieldAXIdentifier: String?
+    public var commandPattern: String?
+    public var argPattern: String?
     public var submitStrategy: SubmitStrategy
     public var hasPassword: Bool
 
@@ -47,6 +49,8 @@ public struct AutomationListEntry: Codable, Equatable {
         self.extensionOrigin = item.extensionOrigin
         self.urlFragment = item.urlFragment
         self.fieldAXIdentifier = item.fieldAXIdentifier
+        self.commandPattern = item.commandPattern
+        self.argPattern = item.argPattern
         self.submitStrategy = item.submitStrategy
         self.hasPassword = hasPassword
     }
@@ -67,10 +71,20 @@ public enum AutomationIPCCommand: Equatable {
     case setSecret(id: UUID, secretData: Data)
     case toggle(id: UUID, enabled: Bool)
     case delete(id: UUID)
+    case askpass(prompt: String)
 
     public static func parse(_ request: String) -> Result<AutomationIPCCommand, AutomationIPCError>? {
         if request == "STATUS" {
             return .success(.status)
+        }
+        if request.hasPrefix("ASKPASS:") {
+            let b64 = String(request.dropFirst("ASKPASS:".count))
+            if b64.isEmpty { return .success(.askpass(prompt: "")) }
+            guard let raw = Data(base64Encoded: b64),
+                  let prompt = String(data: raw, encoding: .utf8) else {
+                return .failure(.invalidFormat)
+            }
+            return .success(.askpass(prompt: prompt))
         }
         guard request.hasPrefix("AUTOMATION:") else {
             return nil
@@ -147,6 +161,9 @@ public enum AutomationIPCValidator {
         }
         if request.hasPrefix("AUTOMATION:UPSERT:") {
             return "AUTOMATION:UPSERT:<b64>"
+        }
+        if request.hasPrefix("ASKPASS:") {
+            return "ASKPASS:<prompt>"
         }
         return request
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum TargetKind: String, Codable { case app, browserExtension }
+public enum TargetKind: String, Codable { case app, browserExtension, terminal }
 
 public enum SubmitStrategy: String, Codable {
     case generic        // Apple 原生框：AXDefaultButton / 几何主按钮 / Return
@@ -23,16 +23,20 @@ public struct AutomationItem: Codable, Identifiable, Equatable {
     public var extensionOrigin: String?
     public var urlFragment: String?
     public var fieldAXIdentifier: String?
+    public var commandPattern: String?
+    public var argPattern: String?
     public var submitStrategy: SubmitStrategy
 
     public init(id: UUID, name: String, enabled: Bool, builtinKey: String?,
                 targetKind: TargetKind, bundleIDs: [String], signing: SigningRequirement,
                 extensionOrigin: String?, urlFragment: String?,
-                fieldAXIdentifier: String?, submitStrategy: SubmitStrategy) {
+                fieldAXIdentifier: String?, submitStrategy: SubmitStrategy,
+                commandPattern: String? = nil, argPattern: String? = nil) {
         self.id = id; self.name = name; self.enabled = enabled; self.builtinKey = builtinKey
         self.targetKind = targetKind; self.bundleIDs = bundleIDs; self.signing = signing
         self.extensionOrigin = extensionOrigin; self.urlFragment = urlFragment
         self.fieldAXIdentifier = fieldAXIdentifier; self.submitStrategy = submitStrategy
+        self.commandPattern = commandPattern; self.argPattern = argPattern
     }
 
     /// 密码所在 Keychain service：内置沿用旧 service（不丢已配置密码），自定义按 uuid。
@@ -74,6 +78,26 @@ public struct AutomationItem: Codable, Identifiable, Equatable {
     public static let softwareUpdateBuiltinKey = "softwareupdate"
 
     public func matches(bundleID: String) -> Bool { bundleIDs.contains(bundleID) }
+
+    /// Matches a `.terminal` rule against a waiting CLI process's executable, arguments, and optional askpass prompt.
+    public func matchesTerminalCommand(executable: String, arguments: String, prompt: String? = nil) -> Bool {
+        let exeBase = URL(fileURLWithPath: executable).lastPathComponent.lowercased()
+        let argsLower = arguments.lowercased()
+        let promptLower = (prompt ?? "").lowercased()
+
+        let cmdPat = (commandPattern ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !cmdPat.isEmpty && cmdPat != "*" {
+            let cmdMatched = exeBase == cmdPat || exeBase.contains(cmdPat) || promptLower.contains(cmdPat)
+            if !cmdMatched { return false }
+        }
+
+        let argPat = (argPattern ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !argPat.isEmpty && argPat != "*" {
+            let argMatched = argsLower.contains(argPat) || promptLower.contains(argPat)
+            if !argMatched { return false }
+        }
+        return true
+    }
 
     /// Resolves host browser `(bundleID, SigningRequirement)` pairs for `.browserExtension` items.
     /// Respects explicit custom Developer ID signing on user-captured browsers (e.g. Crest) while

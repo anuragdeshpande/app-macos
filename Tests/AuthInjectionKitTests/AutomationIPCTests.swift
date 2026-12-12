@@ -63,5 +63,15 @@ final class AutomationIPCTests: XCTestCase {
         let json = String(data: try JSONEncoder().encode(resp), encoding: .utf8)!
         XCTAssertTrue(json.contains("\"hasPassword\":true"))
         XCTAssertFalse(json.contains("secret"))
+
+        let askPrompt = Data("ubuntu@prod's password:".utf8).base64EncodedString()
+        XCTAssertEqual(
+            AutomationIPCCommand.parse("ASKPASS:\(askPrompt)"),
+            .success(.askpass(prompt: "ubuntu@prod's password:"))
+        )
+        XCTAssertEqual(
+            AutomationIPCValidator.redactedLogLine(for: "ASKPASS:\(askPrompt)"),
+            "ASKPASS:<prompt>"
+        )
     }
 }

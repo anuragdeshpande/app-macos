@@ -654,7 +654,58 @@ class CLISocketServer {
                 return nil
             }
             sendLine(clientSocket, err?.rawValue ?? "OK")
+
+        case .success(.askpass(let prompt)):
+            handleAskpassIPC(clientSocket, prompt: prompt)
         }
+    }
+
+    private func handleAskpassIPC(_ clientSocket: Int32, prompt: String) {
+        let matchedItem: AutomationItem? = DispatchQueue.main.sync {
+            let store = AutomationStore.shared
+            return store.enabledItems().first { item in
+                item.targetKind == .terminal
+                    && item.matchesTerminalCommand(executable: prompt, arguments: prompt, prompt: prompt)
+                    && store.hasPassword(item)
+            }
+        }
+        guard let item = matchedItem else {
+            sendLine(clientSocket, AutomationIPCError.notFound.rawValue)
+            return
+        }
+        guard bleManager.deviceState.isConnected, bleManager.isDeviceVerified else {
+            sendLine(clientSocket, "ERROR:DEVICE_UNAVAILABLE")
+            return
+        }
+        let disconnectWatcher = ClientDisconnectWatcher.start(socket: clientSocket) { [weak self] in
+            self?.bleManager.cancelUnlock()
+        }
+        defer { disconnectWatcher.stop() }
+
+        let sem = DispatchSemaphore(value: 0)
+        var approved = false
+        bleManager.requestUnlock(timeout: 30.0) { success in
+            approved = success
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 35)
+        disconnectWatcher.stop()
+        guard approved else {
+            sendLine(clientSocket, "ERROR:FINGERPRINT_DENIED")
+            return
+        }
+        let secret: String? = DispatchQueue.main.sync {
+            ImmurokSecurity.shared.loadSecret(service: item.secretService)
+        }
+        guard let secret, !secret.isEmpty else {
+            sendLine(clientSocket, AutomationIPCError.passwordRequired.rawValue)
+            return
+        }
+        let b64 = Data(secret.utf8).base64EncodedString()
+        Task { @MainActor in
+            LogManager.shared.log("[askpass] released secret for terminal rule (\(item.name))")
+        }
+        sendLine(clientSocket, "OK:\(b64)")
     }
 
     // MARK: - Helpers

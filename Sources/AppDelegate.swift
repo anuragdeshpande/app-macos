@@ -321,6 +321,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 LogManager.shared.log("[inject/detect] App Store confirm page, no stored password")
+            case .terminalPrompt(let hit):
+                if AutomationInjection.injectTerminalSecret(hit) {
+                    lastAuthFlowAt = Date()
+                    return
+                }
+                LogManager.shared.log("[inject/detect] terminal prompt item=\(hit.item.name) no stored password or prompt closed")
             case .none:
                 // 诊断：注入未触发时记录前台 App + 焦点元素子角色，便于 on-device 定位
                 //（未命中白名单/签名、焦点非 AXSecureTextField、或找不到容器都会落到这里）。

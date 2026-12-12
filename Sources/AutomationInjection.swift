@@ -33,6 +33,31 @@ enum AutomationInjection {
         return true
     }
 
+    /// Injects a stored secret into an active terminal non-echo prompt after re-verifying focus, PID, and `-echo` TTY state.
+    @MainActor @discardableResult
+    static func injectTerminalSecret(_ hit: TerminalPromptHit) -> Bool {
+        guard let pw = ImmurokSecurity.shared.loadSecret(service: hit.item.secretService), !pw.isEmpty else {
+            return false
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == hit.terminalPID,
+              kill(hit.waitingPID, 0) == 0,
+              TerminalPromptDetector.isTTYInPasswordMode(ttyPath: hit.ttyPath) else {
+            LogManager.shared.log("[inject] terminal aborted (\(hit.item.name)) — prompt no longer waiting in -echo")
+            return false
+        }
+        LogManager.shared.log("[inject] terminal (\(hit.item.name)) cmd=\(hit.commandSummary)")
+        let submit = hit.item.submitStrategy != .noAction
+        guard AuthInjector().typeIntoTerminal(pw, pid: hit.terminalPID, submitReturn: submit) else {
+            return false
+        }
+        if submit {
+            LogManager.shared.log("[inject] terminal submitted (\(hit.item.name))")
+        } else {
+            LogManager.shared.log("[inject] filled without submit (\(hit.item.name))")
+        }
+        return true
+    }
+
     /// 向 coreautha 密码页注入登录密码并点默认按钮。
     static func injectLocalAuthPassword(_ pw: String, field: AXUIElement, window: AXUIElement) {
         let injector = AuthInjector()

@@ -30,6 +30,8 @@ func main() -> Int32 {
         return cmdGet(Array(args.dropFirst()))
     case "run":
         return cmdRun(Array(args.dropFirst()))
+    case "askpass":
+        return cmdAskpass(Array(args.dropFirst()))
     case "pam-key":
         return cmdPamKey(Array(args.dropFirst()))
     case "version", "--version", "-v":
@@ -445,6 +447,31 @@ private func runShellCapture(_ args: String...) -> String? {
     return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+// MARK: - askpass
+
+func cmdAskpass(_ args: [String]) -> Int32 {
+    let prompt = args.joined(separator: " ")
+    let b64Prompt = Data(prompt.utf8).base64EncodedString()
+    do {
+        let resp = try CLIClient.send("ASKPASS:\(b64Prompt)")
+        guard resp.hasPrefix("OK:") else {
+            stderr("Immurok askpass rejected: \(resp)")
+            return 1
+        }
+        let b64Secret = String(resp.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let secretData = Data(base64Encoded: b64Secret),
+              let secret = String(data: secretData, encoding: .utf8) else {
+            stderr("Invalid secret encoding from Immurok")
+            return 1
+        }
+        print(secret)
+        return 0
+    } catch {
+        stderr("Immurok askpass failed: \(error.localizedDescription)")
+        return 1
+    }
+}
+
 func printUsage() {
     stderr("""
     Usage: imk <command> [options]
@@ -467,6 +494,7 @@ func printUsage() {
                                        status exit codes: 0=matches,
                                        2=not installed, 3=mismatch (incl.
                                        app has no key), 4=app unreachable
+      askpass [prompt...]              Prompt Immurok touch approval for matched terminal rules and print secret
       version                          Print version
 
     Examples:

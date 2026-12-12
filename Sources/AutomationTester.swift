@@ -211,6 +211,8 @@ final class AutomationTester: ObservableObject {
                     AuthInjector().driveAppStore(confirmSheet: sheet, secret: pw) { cont.resume(returning: $0) }
                 }
             }
+        case .terminalPrompt(let hit):
+            return AutomationInjection.injectTerminalSecret(hit) ? Task { true } : nil
         case .none:
             return nil
         }

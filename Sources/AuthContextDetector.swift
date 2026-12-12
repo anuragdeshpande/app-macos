@@ -6,6 +6,7 @@ enum AuthContext {
     case none
     case secureField(item: AutomationItem, field: AXUIElement, sheet: AXUIElement)
     case appStoreConfirmSheet(item: AutomationItem, sheet: AXUIElement)
+    case terminalPrompt(TerminalPromptHit)
 }
 
 /// 在主动指纹路径被触发时，检索当前焦点上下文并分类。单一职责、无副作用。
@@ -80,14 +81,19 @@ struct AuthContextDetector {
         }
 
         // Path 4) App Store 特有：还在 Install/Cancel 确认页（尚无焦点密码框）——按前台应用判定。
-        guard let frontApp = NSWorkspace.shared.frontmostApplication,
-              let bundleID = frontApp.bundleIdentifier,
-              let item = appItems.first(where: { $0.submitStrategy == .appStoreWizard && $0.matches(bundleID: bundleID) }),
-              InjectionWhitelist.passesSigning(for: item, pid: frontApp.processIdentifier, bundleID: bundleID)
-        else { return .none }
-        guard let appElement = AXAppProbe.responsiveApplication(pid: frontApp.processIdentifier, tag: "appstore-scan") else { return .none }
-        if let sheet = firstSheetWithButtons(appElement) {
+        if let frontApp = NSWorkspace.shared.frontmostApplication,
+           let bundleID = frontApp.bundleIdentifier,
+           let item = appItems.first(where: { $0.submitStrategy == .appStoreWizard && $0.matches(bundleID: bundleID) }),
+           InjectionWhitelist.passesSigning(for: item, pid: frontApp.processIdentifier, bundleID: bundleID),
+           let appElement = AXAppProbe.responsiveApplication(pid: frontApp.processIdentifier, tag: "appstore-scan"),
+           let sheet = firstSheetWithButtons(appElement) {
             return .appStoreConfirmSheet(item: item, sheet: sheet)
+        }
+
+        // Path 5) Frontmost terminal emulator with a foreground child waiting on non-echo TTY input (`ICANON && !ECHO`).
+        let terminalItems = items.filter { $0.targetKind == .terminal }
+        if let hit = TerminalPromptDetector().detect(items: terminalItems) {
+            return .terminalPrompt(hit)
         }
 
         return .none
